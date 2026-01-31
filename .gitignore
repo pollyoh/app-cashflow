@@ -1,0 +1,110 @@
+# =====================================================
+# Cashflow App - .gitignore
+# =====================================================
+
+# ================== 환경 설정 파일 (민감 정보) ==================
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+.env.test
+*.env
+
+# .env.example은 추적 (템플릿용)
+!.env.example
+!backend/.env.example
+
+# ================== 의존성 ==================
+node_modules/
+*/node_modules/
+.pnp
+.pnp.js
+
+# ================== 빌드 출력물 ==================
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# ================== 로그 ==================
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ================== 테스트 ==================
+coverage/
+.nyc_output/
+
+# ================== IDE / 에디터 ==================
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.settings/
+*.sublime-workspace
+*.sublime-project
+
+# ================== OS 파일 ==================
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# ================== Prisma ==================
+# Prisma Client 생성물 (자동 생성됨)
+prisma/generated/
+
+# ================== Docker ==================
+# Docker 볼륨 데이터 (로컬 개발용)
+docker/postgres/data/
+.docker-data/
+
+# ================== 임시 파일 ==================
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.backup
+
+# ================== 보안 관련 ==================
+# 인증서, 키 파일
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+
+# 비밀번호, 토큰 파일
+secrets/
+.secrets/
+*-secret.json
+*-secrets.json
+credentials.json
+service-account.json
+
+# ================== Python (if any) ==================
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+*.so
+.venv/
+venv/
+ENV/
+
+# ================== 기타 ==================
+*.local
+.cache/
+.parcel-cache/
+.turbo/
