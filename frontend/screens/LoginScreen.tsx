@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Wallet, Mail, Lock, User, Eye, EyeOff, ArrowRight } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Wallet, Mail, Lock, User, Eye, EyeOff, ArrowRight, Clock } from 'lucide-react';
 
 interface LoginScreenProps {
   onLogin: (email: string, password: string) => Promise<void>;
@@ -16,6 +16,27 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, onRegister }) => {
   const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [rateLimitedUntil, setRateLimitedUntil] = useState<number | null>(null);
+  const [countdown, setCountdown] = useState<number>(0);
+
+  // Countdown timer for rate limiting
+  useEffect(() => {
+    if (!rateLimitedUntil) return;
+
+    const interval = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((rateLimitedUntil - Date.now()) / 1000));
+      setCountdown(remaining);
+
+      if (remaining <= 0) {
+        setRateLimitedUntil(null);
+        setError('');
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [rateLimitedUntil]);
+
+  const isRateLimited = rateLimitedUntil !== null && Date.now() < rateLimitedUntil;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,12 +48,36 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, onRegister }) => {
     }
 
     if (!isLoginMode) {
+      if (!name.trim()) {
+        setError('이름을 입력해주세요.');
+        return;
+      }
+      if (name.trim().length < 2) {
+        setError('이름은 2자 이상이어야 합니다.');
+        return;
+      }
       if (password !== confirmPassword) {
         setError('비밀번호가 일치하지 않습니다.');
         return;
       }
-      if (password.length < 6) {
-        setError('비밀번호는 6자 이상이어야 합니다.');
+      if (password.length < 8) {
+        setError('비밀번호는 8자 이상이어야 합니다.');
+        return;
+      }
+      if (!/[a-z]/.test(password)) {
+        setError('비밀번호에 소문자가 포함되어야 합니다.');
+        return;
+      }
+      if (!/[A-Z]/.test(password)) {
+        setError('비밀번호에 대문자가 포함되어야 합니다.');
+        return;
+      }
+      if (!/[0-9]/.test(password)) {
+        setError('비밀번호에 숫자가 포함되어야 합니다.');
+        return;
+      }
+      if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
+        setError('비밀번호에 특수문자(!@#$%^&* 등)가 포함되어야 합니다.');
         return;
       }
     }
@@ -45,6 +90,12 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, onRegister }) => {
         await onRegister(email, password, name);
       }
     } catch (err: any) {
+      // Check for rate limit error (status 429 or code RATE_LIMIT_EXCEEDED)
+      if (err.status === 429 || err.code === 'RATE_LIMIT_EXCEEDED') {
+        const retryAfterMs = err.details?.retryAfterMs || 900000; // Default 15 minutes
+        setRateLimitedUntil(Date.now() + retryAfterMs);
+        setCountdown(Math.ceil(retryAfterMs / 1000));
+      }
       setError(err.message || (isLoginMode ? '로그인에 실패했습니다.' : '회원가입에 실패했습니다.'));
     } finally {
       setIsLoading(false);
@@ -80,8 +131,22 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, onRegister }) => {
           </p>
 
           {error && (
-            <div className="bg-rose-50 border border-rose-200 text-rose-600 px-4 py-3 rounded-2xl mb-6 text-sm font-bold">
-              {error}
+            <div className={`${isRateLimited ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-rose-50 border-rose-200 text-rose-600'} border px-4 py-3 rounded-2xl mb-6 text-sm font-bold`}>
+              {isRateLimited ? (
+                <div className="flex items-center gap-2">
+                  <Clock className="w-4 h-4" />
+                  <span>
+                    {error}
+                    {countdown > 0 && (
+                      <span className="ml-2 text-amber-900">
+                        ({Math.floor(countdown / 60)}:{String(countdown % 60).padStart(2, '0')})
+                      </span>
+                    )}
+                  </span>
+                </div>
+              ) : (
+                error
+              )}
             </div>
           )}
 
@@ -110,22 +175,29 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, onRegister }) => {
               />
             </div>
 
-            <div className="relative">
-              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                placeholder="비밀번호"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-12 pr-12 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-indigo-500/10 focus:bg-white focus:border-indigo-500 outline-none transition-all font-bold text-slate-700 placeholder-slate-400"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-              >
-                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-              </button>
+            <div>
+              <div className="relative">
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="비밀번호"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pl-12 pr-12 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-indigo-500/10 focus:bg-white focus:border-indigo-500 outline-none transition-all font-bold text-slate-700 placeholder-slate-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                </button>
+              </div>
+              {!isLoginMode && (
+                <p className="text-xs text-slate-400 mt-1.5 ml-1">
+                  8자 이상, 대소문자, 숫자, 특수문자(!@#$%^&* 등) 포함
+                </p>
+              )}
             </div>
 
             {!isLoginMode && (
@@ -163,7 +235,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, onRegister }) => {
 
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || isRateLimited}
               className="w-full py-4 bg-indigo-600 text-white font-black rounded-2xl shadow-xl shadow-indigo-200 hover:bg-indigo-700 active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoading ? (

@@ -1,45 +1,47 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { Wallet, Settings, X, Edit3, Trash2, LayoutDashboard, Database, Tags, Layers, LogOut } from 'lucide-react';
+import { Wallet, Settings, X, Edit3, Trash2, LayoutDashboard, Database, Tags, Layers, LogOut, Loader2 } from 'lucide-react';
 import { Transaction, CategoryDef, CategoryType, TagDef } from './types';
 import { DEFAULT_CATEGORIES, calculateSankeyFromTransactions, getTrendData } from './financeUtils';
 import DashboardScreen from './screens/DashboardScreen';
 import DataManagementScreen from './screens/DataManagementScreen';
 import LoginScreen from './screens/LoginScreen';
+import { authService, User as ApiUser } from './services/authService';
+import {
+  categoriesApi, tagsApi, transactionsApi,
+  Category as ApiCategory, Tag as ApiTag, Transaction as ApiTransaction
+} from './services/dataService';
+import { clearTokens } from './services/api';
 
-// Storage keys
-const STORAGE_KEY_USERS = 'flp_users';
-const STORAGE_KEY_CURRENT_USER = 'flp_current_user';
-
-// User interface
+// User interface for local state
 interface User {
   id: string;
   email: string;
   name: string;
-  passwordHash: string;
 }
 
-// Simple hash function for passwords (in production, use bcrypt on backend)
-const hashPassword = (password: string): string => {
-  let hash = 0;
-  for (let i = 0; i < password.length; i++) {
-    const char = password.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash;
-  }
-  return hash.toString(16);
-};
+// Convert API types to local types
+const toLocalCategory = (cat: ApiCategory): CategoryDef => ({
+  id: cat.id,
+  name: cat.name,
+  type: cat.type,
+  sourceNode: cat.sourceNode,
+  targetNode: cat.targetNode,
+});
 
-const DEFAULT_TAGS: TagDef[] = [
-  { id: 'tag_default1', name: '기본1', color: '#fbbf24' },
-  { id: 'tag_default2', name: '기본2', color: '#60a5fa' },
-];
+const toLocalTag = (tag: ApiTag): TagDef => ({
+  id: tag.id,
+  name: tag.name,
+  color: tag.color,
+});
 
-// Get user-specific storage keys
-const getUserStorageKeys = (userId: string) => ({
-  transactions: `flp_user_${userId}_transactions`,
-  categories: `flp_user_${userId}_categories`,
-  tags: `flp_user_${userId}_tags`,
+const toLocalTransaction = (t: ApiTransaction): Transaction => ({
+  id: t.id,
+  date: t.date.split('T')[0],
+  categoryId: t.categoryId,
+  amount: t.amount,
+  tagId: t.tagId || undefined,
+  note: t.note || undefined,
 });
 
 // Main App Content with routing
@@ -48,65 +50,67 @@ const AppContent: React.FC = () => {
   const location = useLocation();
 
   // --- Auth State ---
-  const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY_CURRENT_USER);
-    return saved ? JSON.parse(saved) : null;
-  });
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [dataLoading, setDataLoading] = useState(false);
 
   const isAuthenticated = currentUser !== null;
 
   // --- Data Persistence (per-user) ---
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<CategoryDef[]>(DEFAULT_CATEGORIES);
-  const [tags, setTags] = useState<TagDef[]>(DEFAULT_TAGS);
+  const [tags, setTags] = useState<TagDef[]>([]);
 
-  // Load user data when user changes
+  // Check auth status on mount
   useEffect(() => {
-    if (currentUser) {
-      const keys = getUserStorageKeys(currentUser.id);
-      const savedTransactions = localStorage.getItem(keys.transactions);
-      const savedCategories = localStorage.getItem(keys.categories);
-      const savedTags = localStorage.getItem(keys.tags);
+    const checkAuth = async () => {
+      if (authService.isAuthenticated()) {
+        try {
+          const { user } = await authService.getCurrentUser();
+          setCurrentUser({
+            id: user.id,
+            email: user.email,
+            name: user.displayName || user.email.split('@')[0],
+          });
+        } catch {
+          clearTokens();
+        }
+      }
+      setIsLoading(false);
+    };
+    checkAuth();
+  }, []);
 
-      setTransactions(savedTransactions ? JSON.parse(savedTransactions) : []);
-      setCategories(savedCategories ? JSON.parse(savedCategories) : DEFAULT_CATEGORIES);
-      setTags(savedTags ? JSON.parse(savedTags) : DEFAULT_TAGS);
-    } else {
+  // Load user data from API when user changes
+  const loadUserData = useCallback(async () => {
+    if (!currentUser) {
       setTransactions([]);
       setCategories(DEFAULT_CATEGORIES);
-      setTags(DEFAULT_TAGS);
+      setTags([]);
+      return;
+    }
+
+    setDataLoading(true);
+    try {
+      const [apiCategories, apiTags, apiTransactions] = await Promise.all([
+        categoriesApi.getAll(),
+        tagsApi.getAll(),
+        transactionsApi.getAll(),
+      ]);
+
+      setCategories(apiCategories.map(toLocalCategory));
+      setTags(apiTags.map(toLocalTag));
+      setTransactions(apiTransactions.map(toLocalTransaction));
+    } catch (error) {
+      console.error('Failed to load user data:', error);
+    } finally {
+      setDataLoading(false);
     }
   }, [currentUser?.id]);
 
-  // Save user data when it changes
   useEffect(() => {
-    if (currentUser) {
-      const keys = getUserStorageKeys(currentUser.id);
-      localStorage.setItem(keys.transactions, JSON.stringify(transactions));
-    }
-  }, [transactions, currentUser?.id]);
-
-  useEffect(() => {
-    if (currentUser) {
-      const keys = getUserStorageKeys(currentUser.id);
-      localStorage.setItem(keys.categories, JSON.stringify(categories));
-    }
-  }, [categories, currentUser?.id]);
-
-  useEffect(() => {
-    if (currentUser) {
-      const keys = getUserStorageKeys(currentUser.id);
-      localStorage.setItem(keys.tags, JSON.stringify(tags));
-    }
-  }, [tags, currentUser?.id]);
-
-  useEffect(() => {
-    if (currentUser) {
-      localStorage.setItem(STORAGE_KEY_CURRENT_USER, JSON.stringify(currentUser));
-    } else {
-      localStorage.removeItem(STORAGE_KEY_CURRENT_USER);
-    }
-  }, [currentUser]);
+    loadUserData();
+  }, [loadUserData]);
 
   // --- UI State ---
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
@@ -135,103 +139,170 @@ const AppContent: React.FC = () => {
 
   // --- Auth Functions ---
   const handleLogin = async (email: string, password: string): Promise<void> => {
-    const usersJson = localStorage.getItem(STORAGE_KEY_USERS);
-    const users: User[] = usersJson ? JSON.parse(usersJson) : [];
-
-    const user = users.find(u => u.email === email);
-    if (!user) {
-      throw new Error('등록되지 않은 이메일입니다.');
+    try {
+      const response = await authService.login({ email, password });
+      setCurrentUser({
+        id: response.user.id,
+        email: response.user.email,
+        name: response.user.displayName || response.user.email.split('@')[0],
+      });
+      navigate('/dashboard');
+    } catch (error: any) {
+      const message = error?.message || '로그인에 실패했습니다.';
+      throw new Error(message);
     }
-
-    const passwordHash = hashPassword(password);
-    if (user.passwordHash !== passwordHash) {
-      throw new Error('비밀번호가 일치하지 않습니다.');
-    }
-
-    setCurrentUser(user);
-    navigate('/dashboard');
   };
 
   const handleRegister = async (email: string, password: string, name: string): Promise<void> => {
-    const usersJson = localStorage.getItem(STORAGE_KEY_USERS);
-    const users: User[] = usersJson ? JSON.parse(usersJson) : [];
-
-    // Check if email already exists
-    if (users.find(u => u.email === email)) {
-      throw new Error('이미 등록된 이메일입니다.');
+    try {
+      const response = await authService.register({ email, password, displayName: name });
+      setCurrentUser({
+        id: response.user.id,
+        email: response.user.email,
+        name: response.user.displayName || response.user.email.split('@')[0],
+      });
+      navigate('/dashboard');
+    } catch (error: any) {
+      const message = error?.message || '회원가입에 실패했습니다.';
+      throw new Error(message);
     }
-
-    // Create new user
-    const newUser: User = {
-      id: crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 15),
-      email,
-      name,
-      passwordHash: hashPassword(password),
-    };
-
-    // Save to users list
-    users.push(newUser);
-    localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify(users));
-
-    // Auto-login after registration
-    setCurrentUser(newUser);
-    navigate('/dashboard');
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await authService.logout();
+    } catch {
+      // Ignore logout errors
+    }
     setCurrentUser(null);
     navigate('/login');
   };
 
   // --- CRUD Functions ---
-  const addTransaction = () => {
+  const addTransaction = async () => {
     if (newAmount <= 0 || !newCategory) return;
-    const nt: Transaction = {
-      id: crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 15),
-      date: newDate,
-      categoryId: newCategory,
-      amount: newAmount,
-      tagId: newTag === 'no_tag' ? undefined : newTag,
-      note: newNote.slice(0, 25)
-    };
-    setTransactions(prev => [...prev, nt]);
-    setNewAmount(0);
-    setNewNote('');
-  };
-
-  const removeTransaction = (id: string) => {
-    if (window.confirm('정말 삭제하시겠습니까?')) {
-      setTransactions(prev => prev.filter(t => t.id !== id));
+    try {
+      const created = await transactionsApi.create({
+        date: newDate,
+        categoryId: newCategory,
+        amount: newAmount,
+        tagId: newTag === 'no_tag' ? undefined : newTag,
+        note: newNote.slice(0, 25) || undefined,
+      });
+      setTransactions(prev => [...prev, toLocalTransaction(created)]);
+      setNewAmount(0);
+      setNewNote('');
+    } catch (error) {
+      console.error('Failed to add transaction:', error);
+      alert('거래 추가에 실패했습니다.');
     }
   };
 
-  const saveEditedTransaction = () => {
+  const removeTransaction = async (id: string) => {
+    if (window.confirm('정말 삭제하시겠습니까?')) {
+      try {
+        await transactionsApi.delete(id);
+        setTransactions(prev => prev.filter(t => t.id !== id));
+      } catch (error) {
+        console.error('Failed to delete transaction:', error);
+        alert('거래 삭제에 실패했습니다.');
+      }
+    }
+  };
+
+  const saveEditedTransaction = async () => {
     if (!editingTransactionId) return;
-    setTransactions(prev => prev.map(t =>
-      t.id === editingTransactionId ? { ...t, ...editValues } as Transaction : t
-    ));
-    setEditingTransactionId(null);
-    setEditValues({});
+    try {
+      const updated = await transactionsApi.update(editingTransactionId, {
+        date: editValues.date,
+        categoryId: editValues.categoryId,
+        amount: editValues.amount,
+        tagId: editValues.tagId,
+        note: editValues.note,
+      });
+      setTransactions(prev => prev.map(t =>
+        t.id === editingTransactionId ? toLocalTransaction(updated) : t
+      ));
+      setEditingTransactionId(null);
+      setEditValues({});
+    } catch (error) {
+      console.error('Failed to update transaction:', error);
+      alert('거래 수정에 실패했습니다.');
+    }
   };
 
-  const addOrUpdateCategory = (cat: Partial<CategoryDef>) => {
+  const addOrUpdateCategory = async (cat: Partial<CategoryDef>) => {
     if (!cat.name) return;
-    setCategories(prev => {
-      if (cat.id) return prev.map(c => c.id === cat.id ? { ...c, ...cat } as CategoryDef : c);
-      const newId = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 15);
-      return [...prev, { id: newId, name: cat.name!, type: cat.type || 'expenditure', sourceNode: cat.name!, targetNode: cat.name! }];
-    });
-    setEditingCategory(null);
+    try {
+      if (cat.id) {
+        const updated = await categoriesApi.update(cat.id, {
+          name: cat.name,
+          type: cat.type,
+          sourceNode: cat.sourceNode,
+          targetNode: cat.targetNode,
+        });
+        setCategories(prev => prev.map(c => c.id === cat.id ? toLocalCategory(updated) : c));
+      } else {
+        const created = await categoriesApi.create({
+          name: cat.name,
+          type: cat.type || 'expenditure',
+          sourceNode: cat.name,
+          targetNode: cat.name,
+        });
+        setCategories(prev => [...prev, toLocalCategory(created)]);
+      }
+      setEditingCategory(null);
+    } catch (error) {
+      console.error('Failed to save category:', error);
+      alert('카테고리 저장에 실패했습니다.');
+    }
   };
 
-  const addOrUpdateTag = (tag: Partial<TagDef>) => {
+  const addOrUpdateTag = async (tag: Partial<TagDef>) => {
     if (!tag.name) return;
-    setTags(prev => {
-      if (tag.id) return prev.map(t => t.id === tag.id ? { ...t, ...tag } as TagDef : t);
-      const newId = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 15);
-      return [...prev, { id: newId, name: tag.name!, color: tag.color || '#cbd5e1' }];
-    });
-    setEditingTag(null);
+    try {
+      if (tag.id) {
+        const updated = await tagsApi.update(tag.id, {
+          name: tag.name,
+          color: tag.color,
+        });
+        setTags(prev => prev.map(t => t.id === tag.id ? toLocalTag(updated) : t));
+      } else {
+        const created = await tagsApi.create({
+          name: tag.name,
+          color: tag.color || '#cbd5e1',
+        });
+        setTags(prev => [...prev, toLocalTag(created)]);
+      }
+      setEditingTag(null);
+    } catch (error) {
+      console.error('Failed to save tag:', error);
+      alert('태그 저장에 실패했습니다.');
+    }
+  };
+
+  const deleteCategory = async (id: string) => {
+    if (window.confirm('정말 삭제하시겠습니까?')) {
+      try {
+        await categoriesApi.delete(id);
+        setCategories(prev => prev.filter(c => c.id !== id));
+      } catch (error) {
+        console.error('Failed to delete category:', error);
+        alert('카테고리 삭제에 실패했습니다.');
+      }
+    }
+  };
+
+  const deleteTag = async (id: string) => {
+    if (window.confirm('정말 삭제하시겠습니까?')) {
+      try {
+        await tagsApi.delete(id);
+        setTags(prev => prev.filter(t => t.id !== id));
+      } catch (error) {
+        console.error('Failed to delete tag:', error);
+        alert('태그 삭제에 실패했습니다.');
+      }
+    }
   };
 
   // --- Analytics ---
@@ -269,6 +340,15 @@ const AppContent: React.FC = () => {
 
   // Determine current view from route
   const currentView = location.pathname === '/data' ? 'data' : 'dashboard';
+
+  // Show loading while checking auth
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
+      </div>
+    );
+  }
 
   // If not authenticated and not on login page, redirect to login
   if (!isAuthenticated && location.pathname !== '/login') {
@@ -329,7 +409,12 @@ const AppContent: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl mx-auto w-full p-4 sm:p-6 space-y-8">
+      <main className="flex-1 max-w-7xl mx-auto w-full p-4 sm:p-6 space-y-8 relative">
+        {dataLoading && (
+          <div className="absolute inset-0 bg-white/50 backdrop-blur-sm flex items-center justify-center z-30">
+            <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
+          </div>
+        )}
         <Routes>
           <Route path="/dashboard" element={
             <DashboardScreen
@@ -442,7 +527,7 @@ const AppContent: React.FC = () => {
                               <button onClick={() => setEditingCategory(c)} className="p-1 text-slate-400 hover:text-indigo-600">
                                 <Edit3 className="w-4 h-4" />
                               </button>
-                              <button onClick={() => setCategories(prev => prev.filter(cat => cat.id !== c.id))} className="p-1 text-slate-400 hover:text-rose-600">
+                              <button onClick={() => deleteCategory(c.id)} className="p-1 text-slate-400 hover:text-rose-600">
                                 <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
@@ -484,7 +569,7 @@ const AppContent: React.FC = () => {
                           <button onClick={() => setEditingTag(t)} className="text-slate-400 hover:text-amber-600">
                             <Edit3 className="w-4 h-4" />
                           </button>
-                          <button onClick={() => setTags(prev => prev.filter(tag => tag.id !== t.id))} className="text-slate-400 hover:text-rose-600">
+                          <button onClick={() => deleteTag(t.id)} className="text-slate-400 hover:text-rose-600">
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>

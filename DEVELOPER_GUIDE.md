@@ -87,7 +87,7 @@ app_cashflow/
 │   │   └── shared/             # 공통 유틸리티
 │   └── tests/                  # 테스트
 │
-├── 📁 src/utils/               # 프론트엔드
+├── 📁 frontend/               # 프론트엔드
 │   ├── App.tsx                 # 메인 앱
 │   ├── components/             # UI 컴포넌트
 │   │   ├── FinancialInput.tsx
@@ -168,7 +168,7 @@ npm run dev
 ### 4단계: Frontend 설정 및 실행
 
 ```bash
-cd src/utils
+cd frontend
 
 # 의존성 설치
 npm install
@@ -181,9 +181,9 @@ npm run dev
 
 | 서비스 | URL |
 |--------|-----|
-| Frontend | http://localhost:5173 |
-| Backend API | http://localhost:3000 |
-| Health Check | http://localhost:3000/health |
+| Frontend | http://localhost:3000 |
+| Backend API | http://localhost:4000 |
+| Health Check | http://localhost:4000/health |
 | Prisma Studio | http://localhost:5555 (실행 시) |
 
 ---
@@ -193,7 +193,7 @@ npm run dev
 ### 개발 서버 실행
 
 ```bash
-cd src/utils
+cd frontend
 npm run dev
 ```
 
@@ -494,7 +494,7 @@ git checkout -b feature/<feature-name>
 # 3. 개발 서버 시작
 cd docker && docker compose up -d postgres
 cd ../backend && npm run dev   # 터미널 1
-cd ../src/utils && npm run dev # 터미널 2
+cd ../frontend && npm run dev # 터미널 2
 
 # 4. 개발 후 커밋
 git add .

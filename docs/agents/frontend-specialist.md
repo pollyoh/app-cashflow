@@ -112,12 +112,12 @@ FORBIDDEN_ACTIONS = [
 FUNCTION is_my_domain(file_path):
   
   frontend_patterns = [
-    "src/components/**",
-    "src/screens/**",
-    "src/hooks/**",
-    "src/utils/**/*.ts",      # 클라이언트 유틸
-    "src/styles/**",
-    "src/App.tsx",
+    "frontend/components/**",
+    "frontend/screens/**",
+    "frontend/hooks/**",
+    "frontend/**/*.ts",       # 클라이언트 유틸
+    "frontend/styles/**",
+    "frontend/App.tsx",
     "*.css",
     "*.scss"
   ]

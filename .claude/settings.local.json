@@ -12,7 +12,9 @@
       "Bash(tree:*)",
       "Bash(docker exec:*)",
       "Bash(npx prisma migrate:*)",
-      "Bash(npx prisma db push:*)"
+      "Bash(npx prisma db push:*)",
+      "Bash(docker ps:*)",
+      "Bash(docker restart:*)"
     ],
     "deny": [
       "Bash(rm -rf *)",
